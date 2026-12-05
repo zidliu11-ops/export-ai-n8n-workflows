@@ -1,0 +1,60 @@
+{
+  "name": "03_国际物流异常定时巡检与钉钉告警",
+  "nodes": [
+    {
+      "parameters": { "rule": { "interval": [{ "field": "hours", "hoursInterval": 6 }] } },
+      "id": "w3-cron",
+      "name": "每 6 小时自动巡检在途运单",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [200, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.17track.net/track/v2.2/gettrackinfo",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "17token", "value": "{{$env.TRACK17_API_KEY}}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "=[{\"number\":\"{{$env.SAMPLE_TRACKING_NO}}\"}]"
+      },
+      "id": "w3-track",
+      "name": "拉取 17TRACK 实时轨迹",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [470, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const list = $input.first().json.data?.accepted || [];\nconst alerts = [];\nconst now = Date.now();\nfor (const item of list) {\n  const lastEvt = item.track_info?.latest_event;\n  const status = item.track_info?.latest_status?.status || 'Unknown';\n  const lastTs = lastEvt?.time_utc ? Date.parse(lastEvt.time_utc) : now;\n  const stagnantHours = Math.round((now - lastTs) / 3600000);\n  if (['Exception', 'Undelivered', 'Alert'].includes(status) || stagnantHours >= 96) {\n    alerts.push({ json: { trackingNo: item.number, status, stagnantHours, detail: lastEvt?.description || '超 96 小时无更新' } });\n  }\n}\nreturn alerts;"
+      },
+      "id": "w3-filter",
+      "name": "筛选超 96h 停滞或清关异常包裹",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [740, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://oapi.dingtalk.com/robot/send?access_token={{$env.DINGTALK_ACCESS_TOKEN}}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\"msgtype\":\"markdown\",\"markdown\":{\"title\":\"国际物流异常告警\",\"text\":\"### ⚠️ 物流异常预警\\n- **运单号**：{{$json.trackingNo}}\\n- **状态**：{{$json.status}}（已停滞 {{$json.stagnantHours}} 小时）\\n- **最新轨迹**：{{$json.detail}}\\n请跟单员立即联系货代处理并提前安抚海外买家！\"}}"
+      },
+      "id": "w3-alert",
+      "name": "钉钉跟单群实时告警",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1010, 300]
+    }
+  ],
+  "connections": {
+    "每 6 小时自动巡检在途运单": { "main": [[{ "node": "拉取 17TRACK 实时轨迹", "type": "main", "index": 0 }]] },
+    "拉取 17TRACK 实时轨迹": { "main": [[{ "node": "筛选超 96h 停滞或清关异常包裹", "type": "main", "index": 0 }]] },
+    "筛选超 96h 停滞或清关异常包裹": { "main": [[{ "node": "钉钉跟单群实时告警", "type": "main", "index": 0 }]] }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" }
+}

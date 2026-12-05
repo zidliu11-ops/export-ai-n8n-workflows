@@ -1,0 +1,49 @@
+{
+  "name": "05_外贸社媒多平台内容矩阵排期生成器",
+  "nodes": [
+    {
+      "parameters": { "rule": { "interval": [{ "field": "weeks", "weeksInterval": 1 }] } },
+      "id": "w5-cron",
+      "name": "每周一自动生成本周社媒素材",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [200, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "Bearer {{$env.LLM_API_KEY}}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\"model\":\"gpt-4o-mini\",\"response_format\":{\"type\":\"json_object\"},\"messages\":[{\"role\":\"system\",\"content\":\"Generate a 5-day US/EU B2B custom gift social media calendar (Instagram Reels, TikTok 15s script, LinkedIn factory behind-the-scenes post) in JSON.\"},{\"role\":\"user\",\"content\":\"Factory niche: 18-year K9 optical crystal corporate trophies, 3D laser engraving, low MOQ custom packaging.\"}]}"
+      },
+      "id": "w5-gen",
+      "name": "AI 生成 IG/TikTok/LinkedIn 周排期",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [490, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://oapi.dingtalk.com/robot/send?access_token={{$env.DINGTALK_ACCESS_TOKEN}}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\"msgtype\":\"text\",\"text\":{\"content\":\"本周欧美社媒矩阵（IG/TikTok/LinkedIn）5 天脚本与拍摄分镜已自动生成，请运营团队查收执行！\"}}"
+      },
+      "id": "w5-notify",
+      "name": "推送运营团队钉钉群",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [780, 300]
+    }
+  ],
+  "connections": {
+    "每周一自动生成本周社媒素材": { "main": [[{ "node": "AI 生成 IG/TikTok/LinkedIn 周排期", "type": "main", "index": 0 }]] },
+    "AI 生成 IG/TikTok/LinkedIn 周排期": { "main": [[{ "node": "推送运营团队钉钉群", "type": "main", "index": 0 }]] }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" }
+}

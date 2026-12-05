@@ -1,0 +1,62 @@
+{
+  "name": "02_Shopify与阿里国际站AI英文Listing批量生成上架",
+  "nodes": [
+    {
+      "parameters": { "httpMethod": "POST", "path": "batch-listing-gen", "responseMode": "lastNode" },
+      "id": "w2-trigger",
+      "name": "新品 SKU 资料接收入口",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [200, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "Bearer {{$env.LLM_API_KEY}}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\"model\":\"gpt-4o-mini\",\"response_format\":{\"type\":\"json_object\"},\"messages\":[{\"role\":\"system\",\"content\":\"Return JSON with keys: shopify_title, shopify_html, alibaba_title, bullets (array of 5 strings), seo_tags (comma separated), tiktok_hook.\"},{\"role\":\"user\",\"content\":\"Chinese Product Spec: {{$json.cnSpec}}, Material: {{$json.material}}, MOQ: {{$json.moq}}, Target Market: US & EU B2B Corporate Gifting\"}]}"
+      },
+      "id": "w2-seo",
+      "name": "AI 生成双平台 SEO 英文文案 (JSON)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [470, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = $input.first().json.choices?.[0]?.message?.content || '{}';\nconst parsed = JSON.parse(raw);\nconst orig = $('新品 SKU 资料接收入口').first().json;\nreturn [{ json: { sku: orig.sku, priceUsd: orig.retailPriceUsd || '49.90', ...parsed } }];"
+      },
+      "id": "w2-parse",
+      "name": "结构化解析并组装 Shopify Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [740, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://{{$env.SHOPIFY_SHOP_DOMAIN}}/admin/api/2025-01/products.json",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "X-Shopify-Access-Token", "value": "{{$env.SHOPIFY_ADMIN_TOKEN}}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\"product\":{\"title\":\"{{$json.shopify_title}}\",\"body_html\":\"{{$json.shopify_html}}\",\"tags\":\"{{$json.seo_tags}}\",\"status\":\"draft\",\"variants\":[{\"sku\":\"{{$json.sku}}\",\"price\":\"{{$json.priceUsd}}\"}]}}"
+      },
+      "id": "w2-shopify",
+      "name": "写入 Shopify 草稿箱待审发布",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1010, 300]
+    }
+  ],
+  "connections": {
+    "新品 SKU 资料接收入口": { "main": [[{ "node": "AI 生成双平台 SEO 英文文案 (JSON)", "type": "main", "index": 0 }]] },
+    "AI 生成双平台 SEO 英文文案 (JSON)": { "main": [[{ "node": "结构化解析并组装 Shopify Payload", "type": "main", "index": 0 }]] },
+    "结构化解析并组装 Shopify Payload": { "main": [[{ "node": "写入 Shopify 草稿箱待审发布", "type": "main", "index": 0 }]] }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" }
+}

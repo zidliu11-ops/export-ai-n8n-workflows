@@ -1,0 +1,59 @@
+{
+  "name": "01_外贸独立站询盘自动BOM核价与钉钉预警",
+  "nodes": [
+    {
+      "parameters": { "httpMethod": "POST", "path": "export-inquiry-bom", "responseMode": "lastNode" },
+      "id": "w1-webhook",
+      "name": "独立站询盘 Webhook 入口",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [200, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const d = $input.first().json;\nconst qty = Math.max(10, Number(d.qty || 200));\nconst blank = Number(d.blankRmb || 42);\nconst craft = Number(d.craftRmb || 16);\nconst box = Number(d.boxRmb || 14);\nconst weight = Number(d.weightKg || 1.15);\nconst rate = Number(d.exchangeRate || 7.22);\nconst margin = Number(d.targetMargin || 0.38);\nconst discount = qty >= 1000 ? 0.84 : qty >= 500 ? 0.89 : qty >= 200 ? 0.94 : 1.0;\nconst bomRmb = (blank + craft + box) * discount;\nconst exwRmb = bomRmb / (1 - margin);\nconst fobUsd = Number(((exwRmb + (qty >= 500 ? 2200 : 1450) / qty) / rate).toFixed(2));\nconst ddpSeaUsd = Number(((exwRmb + weight * 14) / rate).toFixed(2));\nconst ddpAirUsd = Number(((exwRmb + weight * 46) / rate).toFixed(2));\nreturn [{ json: { ...d, qty, bomRmb: Number(bomRmb.toFixed(2)), fobUsd, ddpSeaUsd, ddpAirUsd, totalFobUsd: Number((fobUsd * qty).toFixed(2)), priority: qty >= 500 ? '🔥大单优先' : '常规询盘' } }];"
+      },
+      "id": "w1-bom",
+      "name": "工厂透明 BOM 与三条款自动核价",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "Bearer {{$env.LLM_API_KEY}}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\"model\":\"gpt-4o-mini\",\"messages\":[{\"role\":\"system\",\"content\":\"You are a senior export sales manager. Write a concise, trustworthy formal English quotation email with FOB, DDP Sea, and DDP Air options, sample lead time 3 days, and T/T 30/70 terms.\"},{\"role\":\"user\",\"content\":\"Buyer: {{$json.buyerName}}, Email: {{$json.email}}, Product: {{$json.productName}}, Qty: {{$json.qty}}, FOB: ${{$json.fobUsd}}, DDP Sea: ${{$json.ddpSeaUsd}}, DDP Air: ${{$json.ddpAirUsd}}\"}]}"
+      },
+      "id": "w1-llm",
+      "name": "AI 生成英文正式报价邮件",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [740, 200]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://oapi.dingtalk.com/robot/send?access_token={{$env.DINGTALK_ACCESS_TOKEN}}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\"msgtype\":\"markdown\",\"markdown\":{\"title\":\"外贸新询盘自动报价通知\",\"text\":\"### {{$json.priority}} · 独立站新询盘\\n- **客户**：{{$json.buyerName}} ({{$json.email}})\\n- **数量**：{{$json.qty}} pcs\\n- **自动核算 FOB**：${{$json.fobUsd}}（总额 ${{$json.totalFobUsd}}）\\n- **DDP 海派 / 空派**：${{$json.ddpSeaUsd}} / ${{$json.ddpAirUsd}}\\n- AI 英文报价邮件草稿已生成，请业务员 15 分钟内复核发送！\"}}"
+      },
+      "id": "w1-dingtalk",
+      "name": "推送钉钉销售审批群",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [740, 410]
+    }
+  ],
+  "connections": {
+    "独立站询盘 Webhook 入口": { "main": [[{ "node": "工厂透明 BOM 与三条款自动核价", "type": "main", "index": 0 }]] },
+    "工厂透明 BOM 与三条款自动核价": { "main": [[{ "node": "AI 生成英文正式报价邮件", "type": "main", "index": 0 }, { "node": "推送钉钉销售审批群", "type": "main", "index": 0 }]] }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" }
+}

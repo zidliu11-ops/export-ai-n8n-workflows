@@ -1,0 +1,46 @@
+{
+  "name": "04_海外采购商官网背调与个性化开发信流水线",
+  "nodes": [
+    {
+      "parameters": { "httpMethod": "POST", "path": "b2b-lead-outreach", "responseMode": "lastNode" },
+      "id": "w4-in",
+      "name": "导入潜客域名与公司名",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [200, 300]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "=https://r.jina.ai/{{$json.websiteUrl}}"
+      },
+      "id": "w4-scrape",
+      "name": "抓取目标客户官网核心业务简介",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [470, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "Bearer {{$env.LLM_API_KEY}}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\"model\":\"gpt-4o-mini\",\"messages\":[{\"role\":\"system\",\"content\":\"Write a hyper-personalized 110-word B2B cold email referencing ONE specific product or event from the prospect's website, offering free 3D digital crystal/gift proofing within 24 hours. Avoid spam words.\"},{\"role\":\"user\",\"content\":\"Prospect Website Excerpt: {{$json.data.slice(0, 1800)}}\"}]}"
+      },
+      "id": "w4-draft",
+      "name": "AI 生成高回复率定制开发信",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [760, 300]
+    }
+  ],
+  "connections": {
+    "导入潜客域名与公司名": { "main": [[{ "node": "抓取目标客户官网核心业务简介", "type": "main", "index": 0 }]] },
+    "抓取目标客户官网核心业务简介": { "main": [[{ "node": "AI 生成高回复率定制开发信", "type": "main", "index": 0 }]] }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" }
+}
